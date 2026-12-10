@@ -422,11 +422,31 @@ class SyncHandler:
             # 获取缺失的集数列表
             season = meta.begin_season or 1
             missing_episodes = []
-            mediakey = mediainfo.tmdb_id or mediainfo.douban_id
 
-            if no_exists and mediakey:
-                season_info = no_exists.get(mediakey, {})
+            # 兼容不同版本 MoviePilot 的 no_exists 键格式：
+            #   新版使用 "来源:ID"（如 tmdb:314570 / douban:123），
+            #   旧版使用纯 tmdb_id / douban_id。这里生成所有候选键逐一匹配。
+            candidate_keys = []
+            if mediainfo.tmdb_id:
+                candidate_keys += [f"tmdb:{mediainfo.tmdb_id}", str(mediainfo.tmdb_id)]
+            if mediainfo.douban_id:
+                candidate_keys += [f"douban:{mediainfo.douban_id}", str(mediainfo.douban_id)]
+
+            season_info = {}
+            if no_exists:
+                for _key in candidate_keys:
+                    if _key in no_exists:
+                        season_info = no_exists.get(_key) or {}
+                        break
+                # 兜底：no_exists 只有单个媒体条目时直接取用，避免来源前缀差异导致取不到
+                if not season_info and len(no_exists) == 1:
+                    season_info = next(iter(no_exists.values())) or {}
+
+            if season_info:
                 not_exist_info = season_info.get(season)
+                if not not_exist_info:
+                    # 兜底：季号可能以字符串形式存储
+                    not_exist_info = season_info.get(str(season))
                 if not_exist_info:
                     missing_episodes = not_exist_info.episodes or []
                     if not missing_episodes and not_exist_info.total_episode:
